@@ -6,6 +6,17 @@ import { isLightSurface, withAlpha } from "./utils";
 
 export const USE_NATIVE_DRIVER = Platform.OS !== "web";
 
+export type VisibleIndicator = Exclude<WorkspaceIndicator, "done"> | "waiting";
+export type IndicatorStatus = WorkspaceIndicator | "waiting";
+
+const VISIBLE_INDICATORS: ReadonlySet<string> = new Set([
+  "running", "waiting", "needs_input", "attention", "failed",
+]);
+
+export function hasStatusIndicator(status: string): status is VisibleIndicator {
+  return VISIBLE_INDICATORS.has(status);
+}
+
 export function useReducedMotion() {
   const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
@@ -35,7 +46,7 @@ export function animateLayout(reducedMotion: boolean) {
 }
 
 export function StatusIndicator({ status, size, colors, reducedMotion }: {
-  status: WorkspaceIndicator;
+  status: IndicatorStatus;
   size: 12 | 14;
   colors: PluginTheme["colors"];
   reducedMotion: boolean;
@@ -43,11 +54,25 @@ export function StatusIndicator({ status, size, colors, reducedMotion }: {
   const progress = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     progress.setValue(0);
-    if (reducedMotion || (status !== "running" && status !== "needs_input")) return;
+    if (reducedMotion || (status !== "running" && status !== "waiting" && status !== "needs_input")) return;
+    if (status === "waiting") {
+      const breath = {
+        duration: 800,
+        easing: Easing.inOut(Easing.sin),
+        isInteraction: false,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      };
+      const loop = Animated.loop(Animated.sequence([
+        Animated.timing(progress, { ...breath, toValue: 1 }),
+        Animated.timing(progress, { ...breath, toValue: 0 }),
+      ]));
+      loop.start();
+      return () => loop.stop();
+    }
     const loop = Animated.loop(Animated.timing(progress, {
       toValue: 1,
       duration: status === "running" ? 1000 : 2000,
-      easing: status === "running" ? Easing.linear : Easing.out(Easing.quad),
+      easing: status === "needs_input" ? Easing.out(Easing.quad) : Easing.linear,
       isInteraction: false,
       useNativeDriver: USE_NATIVE_DRIVER,
     }));
@@ -59,6 +84,7 @@ export function StatusIndicator({ status, size, colors, reducedMotion }: {
   const trackColor = withAlpha(runningColor, isLightSurface(colors.surface0) ? 0.25 : 0.28) ?? runningColor;
   const ringSize = size;
   const coreSize = size === 12 ? 5 : 6;
+  const innerSize = size === 12 ? 9 : 10;
   return (
     <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
       {status === "running" && (
@@ -76,6 +102,24 @@ export function StatusIndicator({ status, size, colors, reducedMotion }: {
           }} />
           <View style={{
             width: coreSize, height: coreSize, borderRadius: coreSize / 2, backgroundColor: runningColor,
+          }} />
+        </>
+      )}
+      {status === "waiting" && (
+        <>
+          <View style={{
+            position: "absolute", width: ringSize, height: ringSize, borderRadius: ringSize / 2,
+            borderWidth: 1.5, borderColor: trackColor,
+          }} />
+          <Animated.View style={{
+            width: innerSize, height: innerSize, borderRadius: innerSize / 2,
+            borderWidth: 1.75, borderColor: runningColor,
+            opacity: reducedMotion ? 0.75 : progress.interpolate({
+              inputRange: [0, 1], outputRange: [0.2, 1],
+            }),
+            transform: reducedMotion ? [] : [{ scale: progress.interpolate({
+              inputRange: [0, 1], outputRange: [0.65, 1.05],
+            }) }],
           }} />
         </>
       )}

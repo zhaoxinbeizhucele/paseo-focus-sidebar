@@ -8,7 +8,7 @@ import type { FocusSettings } from "../shared/settings";
 import { messages } from "./translations";
 import { WorkspaceAgentTree, type SidebarSurface } from "./agent-tree";
 import { FolderName, type HoverPathHandler } from "./controls";
-import { AnimatedChevron, StatusIndicator, USE_NATIVE_DRIVER } from "./indicators";
+import { AnimatedChevron, hasStatusIndicator, StatusIndicator, USE_NATIVE_DRIVER } from "./indicators";
 import type { DuplicateProjectNames } from "./sidebar-data";
 import { formatRelativeTime, parseWorkspaceTitle, sidebarPalette, workspaceActivityTime, workspaceInboxToken } from "./utils";
 
@@ -124,8 +124,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   if (!workspace) return null;
   const { title, tag } = parseWorkspaceTitle(workspace.title || workspace.name, cleanTitlePrefix);
   const unreadDone = inbox && workspace.indicator === "done";
-  const indicator = unreadDone ? "attention" : workspace.indicator;
-  const hasIndicator = indicator !== "done";
+  const rawIndicator: string = unreadDone ? "attention" : workspace.indicator;
+  const indicator = hasStatusIndicator(rawIndicator) ? rawIndicator : null;
+  const hasIndicator = indicator !== null;
   const hasTree = agentCount > 1;
   const expandOnRowPress = hasTree && multiAgentTap === "expand";
   const showChevronButton = hasTree && multiAgentTap === "open";
@@ -137,7 +138,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const relativeTime = formatRelativeTime(workspaceActivityTime(workspace), locale, now);
   const showHost = workspace.hostId !== primaryHostId || duplicateProjectNames.has(workspace.projectDisplayName);
   const hostLabel = showHost ? hostLabels.get(workspace.hostId) ?? workspace.hostId : null;
-  const statusLabel = unreadDone ? t("unread") : workspace.indicatorLabel || t(workspace.indicator);
+  const statusLabel = unreadDone ? t("unread") : workspace.indicatorLabel || t(indicator ?? "done");
   const timeOpacity = compact ? 1 : reducedMotion ? (showActions ? 0 : 1)
     : actionOpacity.interpolate({ inputRange: [0, 0.35, 1], outputRange: [1, 0, 0] });
   const actionsFade = reducedMotion ? (showActions ? 1 : 0)
