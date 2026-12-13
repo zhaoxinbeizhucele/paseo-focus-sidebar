@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="1024" height="1024">
+  <title>Focus Sidebar</title>
+  <rect width="32" height="32" fill="#086349"/>
+  <path fill="#64EFB1" d="M8 6H11V26H8A4 4 0 0 1 4 22V10A4 4 0 0 1 8 6Z"/>
+  <path fill="#F9FFFB" d="M13 6H21A5 5 0 0 0 21 12H13ZM13 15H20A3 3 0 0 1 20 21H13Z"/>
+  <circle cx="25" cy="9" r="3.5" fill="#FFBE49"/>
+</svg>

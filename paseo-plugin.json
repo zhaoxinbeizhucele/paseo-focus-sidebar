@@ -1,6 +1,7 @@
 {
   "id": "paseo-focus-sidebar",
   "name": "Focus Sidebar",
+  "icon": "assets/icon.png",
   "description": "A Paseo sidebar with a project dock, an inbox for work that needs attention, and expandable agent trees.",
   "requirements": { "paseo": ">=0.19.0" },
   "media": ["assets/sidebar-en.png", "assets/waiting-en.png", "assets/shortcuts-en.png"],

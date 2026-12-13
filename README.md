@@ -1,4 +1,4 @@
-# Focus Sidebar for Paseo
+# <img src="assets/icon.png" width="40" height="40" align="middle" alt=""> Focus Sidebar for Paseo
 
 [中文介绍](OVERVIEW.zh-CN.md) · [Features and data access](OVERVIEW.md)
 
