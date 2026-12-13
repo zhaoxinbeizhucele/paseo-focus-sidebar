@@ -1,0 +1,36 @@
+{
+  "name": "paseo-focus-sidebar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A Paseo sidebar with a project dock, an inbox for work that needs attention, and expandable agent trees.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhaoxinbeizhucele/paseo-focus-sidebar.git"
+  },
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "OVERVIEW.*.md",
+    "assets/",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.19.3",
+    "@getpaseo/protocol": "0.19.3",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "26.6.12",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}

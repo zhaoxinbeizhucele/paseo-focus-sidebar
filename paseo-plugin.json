@@ -1,0 +1,14 @@
+{
+  "id": "paseo-focus-sidebar",
+  "name": "Focus Sidebar",
+  "description": "A Paseo sidebar with a project dock, an inbox for work that needs attention, and expandable agent trees.",
+  "requirements": { "paseo": ">=0.19.0" },
+  "media": ["assets/sidebar-en.png", "assets/waiting-en.png", "assets/shortcuts-en.png"],
+  "translations": {
+    "zh-CN": {
+      "name": "专注侧栏",
+      "description": "在 Paseo 侧栏固定常用项目，集中处理待关注的工作区，展开查看 Agent 和子 Agent 的层级与状态。",
+      "media": ["assets/sidebar-zh.png", "assets/waiting-zh.png", "assets/shortcuts-zh.png"]
+    }
+  }
+}
