@@ -119,7 +119,7 @@ const AgentRow = memo(function AgentRow({
   if (!agent) return null;
 
   const { colors } = theme;
-  const { hoverBg, activeBg } = sidebarPalette(colors);
+  const { rowHoverBg, activeBg } = sidebarPalette(colors);
   const status: WorkspaceIndicator = agent.attentionReason === "permission" ? "needs_input"
     : agent.status === "error" || agent.attentionReason === "error" ? "failed"
     : agent.status === "running" ? "running"
@@ -152,7 +152,7 @@ const AgentRow = memo(function AgentRow({
           flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center",
           minHeight: layout.compact ? 42 : 31, paddingVertical: 4, paddingHorizontal: 6,
           marginVertical: 1, marginRight: 4, borderRadius: 6, gap: 6,
-          backgroundColor: active ? activeBg : pressed ? colors.surface2 : hovered ? hoverBg : undefined,
+          backgroundColor: active ? activeBg : pressed ? colors.surface2 : hovered ? rowHoverBg : undefined,
         })}
       >
         <ProviderIcon provider={agent.provider} hostId={agent.hostId} size={13} />

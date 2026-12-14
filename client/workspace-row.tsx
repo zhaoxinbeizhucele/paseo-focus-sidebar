@@ -103,7 +103,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const hovered = rowHovered || actionHovered || chevronHovered;
   const [actionFocused, setActionFocused] = useState(false);
   const { colors } = theme;
-  const { cardBg, hoverBg, activeBg, tagBg, tagTintBg } = sidebarPalette(colors);
+  const { cardBg, rowHoverBg, activeBg, tagBg, tagTintBg } = sidebarPalette(colors);
   const { compact } = layout;
 
   const showActions = !compact && (menuOpen || hovered || actionFocused);
@@ -332,7 +332,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             style={({ pressed }) => ({
               flex: 1, minWidth: 0, minHeight: compact ? 46 : 42, justifyContent: "center", borderRadius: 6,
               paddingLeft: 8, paddingRight: 6, paddingVertical: rowPadding,
-              backgroundColor: active ? activeBg : pressed ? colors.surface2 : hovered ? hoverBg : undefined,
+              backgroundColor: active ? activeBg : pressed ? colors.surface2 : hovered ? rowHoverBg : undefined,
             })}
           >
             {active && <View pointerEvents="none" style={{
@@ -420,7 +420,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             <Animated.View pointerEvents={showActions ? "box-none" : "none"}
               style={{
                 position: "absolute", top: rowPadding, right: 6,
-                backgroundColor: active ? activeBg : hovered ? hoverBg : cardBg, borderRadius: 6, paddingLeft: 4,
+                backgroundColor: active ? activeBg : hovered ? rowHoverBg : cardBg, borderRadius: 6, paddingLeft: 4,
                 flexDirection: "row", opacity: actionsFade,
               }}>
               {mayRead && ghostButton("Check", t("markRead"), markRead, !canSave || pending)}

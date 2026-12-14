@@ -22,6 +22,16 @@ const THINKING_OPTIONS = ["off", "none", "disabled", "minimal", "low"];
 const TITLE_TIMEOUT_MS = 30_000;
 const neutralCwd = join(tmpdir(), "paseo-focus-sidebar-title");
 
+// Match Paseo's provisional workspace title (v0.19.0–v0.21.2), including UTF-16 truncation.
+export function derivePromptTitle(prompt: string | undefined): string | null {
+  const firstLine = prompt?.split(/\r?\n/).find((line) => line.trim());
+  return firstLine?.trim().replace(/\s+/g, " ").slice(0, 60).trim() || null;
+}
+
+export function quotePromptTitle(title: string): string {
+  return "“" + title + "”";
+}
+
 export function isActiveWorkspace(workspace: PaseoWorkspace | null): workspace is PaseoWorkspace {
   // Archived workspaces are omitted from refresh(); archiving is represented separately.
   return !!workspace && !workspace.archivingAt && !workspace.background;
@@ -61,17 +71,18 @@ function userMessages(page: TimelinePage) {
 }
 
 export async function readFirstUserMessage(agent: PaseoAgentHandle, turnId: string | null) {
+  if (!turnId) return null;
   const read = () => agent.timeline.refetch({ direction: "tail", limit: 2, wholeTurns: true });
   let page = await read();
   // The hook can arrive just before the daemon appends the turn to the timeline.
   const includesTurn = (value: TimelinePage) => value.entries.some((entry) =>
-    entry.item.type === "user_message" && (!turnId || entry.turnId === turnId));
+    entry.item.type === "user_message" && entry.turnId === turnId);
   if (!includesTurn(page)) {
     await setTimeout(300);
     page = await read();
   }
   const messages = userMessages(page);
-  if (messages.length !== 1 || !includesTurn(page)) return null;
+  if (page.staleCursor || page.gap || messages.length !== 1 || !includesTurn(page)) return null;
 
   // A busy latest turn can fill the tail page by itself. Don't mistake it for a first turn.
   if (page.hasOlder && page.startCursor) {

@@ -34,8 +34,12 @@ export function sidebarPalette(colors: PluginTheme["colors"]) {
   const isLight = isLightSurface(surface0);
   const cardBg = isLight ? surface0 : surface1;
   const rowBg = isLight ? surface1 : surface2;
+  const rowChannels = parseRgb(rowBg);
+  const rowHoverBg = rowChannels
+    ? `rgb(${rowChannels.map((channel) => Math.round(channel * (isLight ? 0.96 : 0.92))).join(", ")})`
+    : rowBg;
   const tagTintBg = withAlpha(colors.accent, isLight ? 0.1 : 0.18);
-  return { isLight, canvasBg: isLight ? surface1 : surface0, cardBg, hoverBg: rowBg, activeBg: rowBg, tagBg: rowBg, tagTintBg };
+  return { isLight, canvasBg: isLight ? surface1 : surface0, cardBg, rowHoverBg, hoverBg: rowBg, activeBg: rowBg, tagBg: rowBg, tagTintBg };
 }
 
 type ActivityFields = Pick<PluginWorkspaceSnapshot, "lastPromptAt" | "statusEnteredAt" | "createdAt">;
