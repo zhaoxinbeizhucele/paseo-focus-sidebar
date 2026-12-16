@@ -1,16 +1,15 @@
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
-import { usePaseo, useRpc, useTranslation, useWorkspace, type AgentRef, type WorkspaceRef } from "@getpaseo/plugin/client";
+import { usePaseo, useTranslation, useWorkspace, type AgentRef, type WorkspaceRef } from "@getpaseo/plugin/client";
 import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
 import { memo, useEffect, useRef, useState } from "react";
-import { Alert, Animated, Platform, Pressable, Text, View } from "react-native";
-import { generateTitleRpc } from "../shared/auto-title";
+import { Alert, Animated, Modal as Overlay, Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import type { FocusSettings } from "../shared/settings";
 import { messages } from "./translations";
 import { WorkspaceAgentTree, type SidebarSurface } from "./agent-tree";
 import { FolderName, type HoverPathHandler } from "./controls";
 import { AnimatedChevron, hasStatusIndicator, StatusIndicator, USE_NATIVE_DRIVER } from "./indicators";
 import type { DuplicateProjectNames } from "./sidebar-data";
-import { formatRelativeTime, parseWorkspaceTitle, sidebarPalette, workspaceActivityTime, workspaceInboxToken } from "./utils";
+import { formatRelativeTime, sidebarPalette, workspaceActivityTime, workspaceInboxToken } from "./utils";
 
 function selectWorkspace(workspace: PluginWorkspaceSnapshot) {
   return {
@@ -68,12 +67,12 @@ type WorkspaceRowProps = SidebarSurface & {
   inbox: boolean;
   expanded: boolean;
   reducedMotion: boolean;
-  cleanTitlePrefix: boolean;
   multiAgentTap: FocusSettings["multiAgentTap"];
   hostLabels: ReadonlyMap<string, string>;
   duplicateProjectNames: DuplicateProjectNames;
   primaryHostId: string | undefined;
   agentCount: number;
+  getActionableAgent: (workspaceKey: string) => AgentRef | null;
   getRunningAgentCount: (workspaceKey: string) => number;
   now: number;
   canSave: boolean;
@@ -85,25 +84,25 @@ type WorkspaceRowProps = SidebarSurface & {
 };
 
 export const WorkspaceRow = memo(function WorkspaceRow({
-  reference, active, activeAgentKey, tree, inbox, expanded, reducedMotion, cleanTitlePrefix, multiAgentTap,
+  reference, active, activeAgentKey, tree, inbox, expanded, reducedMotion, multiAgentTap,
   hostLabels, duplicateProjectNames, primaryHostId, agentCount, getRunningAgentCount, now, canSave,
-  menuOpen, onMenuChange, onHoverPath,
+  getActionableAgent, menuOpen, onMenuChange, onHoverPath,
   onToggleAgents, onRead, onUnread, theme, layout, navigation, dismiss,
 }: WorkspaceRowProps) {
   const workspace = useWorkspace(reference, selectWorkspace);
   const paseo = usePaseo();
-  const generateTitle = useRpc(generateTitleRpc);
-  const generatingTitle = useRef(false);
   const toast = useToast();
   const { t, locale } = useTranslation(messages);
   const [pending, setPending] = useState(false);
+  const rowRef = useRef<View>(null);
+  const [anchor, setAnchor] = useState({ x: 0, y: 0, above: 0, alignRight: false });
   const [rowHovered, setRowHovered] = useState(false);
-  const [actionHovered, setActionHovered] = useState(false);
+  const [hoveredAction, setHoveredAction] = useState<string | null>(null);
   const [chevronHovered, setChevronHovered] = useState(false);
-  const hovered = rowHovered || actionHovered || chevronHovered;
+  const hovered = rowHovered || hoveredAction !== null || chevronHovered;
   const [actionFocused, setActionFocused] = useState(false);
   const { colors } = theme;
-  const { cardBg, rowHoverBg, activeBg, tagBg, tagTintBg } = sidebarPalette(colors);
+  const { cardBg, rowHoverBg, activeBg } = sidebarPalette(colors);
   const { compact } = layout;
 
   const showActions = !compact && (menuOpen || hovered || actionFocused);
@@ -122,7 +121,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     return () => animation.stop();
   }, [actionOpacity, compact, reducedMotion, showActions]);
   if (!workspace) return null;
-  const { title, tag } = parseWorkspaceTitle(workspace.title || workspace.name, cleanTitlePrefix);
+  const title = workspace.title || workspace.name;
   const unreadDone = inbox && workspace.indicator === "done";
   const rawIndicator: string = unreadDone ? "attention" : workspace.indicator;
   const indicator = hasStatusIndicator(rawIndicator) ? rawIndicator : null;
@@ -149,9 +148,39 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     dismiss();
   }
 
-  function toggleMenu() {
-    onMenuChange(menuOpen ? null : reference.key);
+  function pressExpandableRow() {
+    const isActionableRow = indicator === "needs_input" || indicator === "failed" || indicator === "attention";
+    if (expanded || !isActionableRow) return toggleAgents();
+    onToggleAgents(reference.key, true);
+    const target = getActionableAgent(reference.key);
+    if (!target) return openWorkspace();
+    navigation.openAgent(target);
+    dismiss();
   }
+
+  function toggleMenu() {
+    if (menuOpen || compact) return onMenuChange(menuOpen ? null : reference.key);
+    rowRef.current?.measureInWindow((x, y, width, height) => {
+      setAnchor({ x: x + width - 6, y: y + height, above: y, alignRight: true });
+      onMenuChange(reference.key);
+    });
+  }
+
+  const contextProps = Platform.OS === "web" ? {
+    onContextMenu(event: {
+      preventDefault(): void;
+      stopPropagation(): void;
+      clientX: number;
+      clientY: number;
+    }) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (pending) return;
+      const { clientX: x, clientY: y } = event;
+      setAnchor({ x, y, above: y, alignRight: false });
+      onMenuChange(reference.key);
+    },
+  } : {};
 
   function toggleAgents() {
     onToggleAgents(reference.key, !expanded);
@@ -161,7 +190,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     return () => {
       if (!compact) {
         setRowHovered(false);
-        setActionHovered(false);
+        setActionFocused(false);
+        setHoveredAction(null);
         setChevronHovered(false);
         onHoverPath?.(reference.key, null);
       }
@@ -238,62 +268,30 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     if (result.error) throw new Error(result.error);
   });
 
-  async function requestTitle() {
-    if (!workspace || pending || generatingTitle.current) return;
-    generatingTitle.current = true;
-    setPending(true);
-    try {
-      // RPCs are scoped to the sidebar installation, not routed by a WorkspaceRef.
-      const { self } = await paseo.hosts.list();
-      if (self.serverId !== workspace.hostId) {
-        toast.error(t("titleWrongHost"));
-        return;
-      }
-      const result = await generateTitle({ workspaceId: workspace.id });
-      if (result.title) {
-        toast.show(t("titleGenerated", { title: result.title }), { variant: "success" });
-      } else {
-        switch (result.error) {
-          case "busy": toast.error(t("titleBusy")); break;
-          case "workspace": toast.error(t("titleWorkspaceUnavailable")); break;
-          case "settings": toast.error(t("titleSettingsUnavailable")); break;
-          case "noAgent": toast.error(t("titleNoAgent")); break;
-          case "noMessage": toast.error(t("titleNoMessage")); break;
-          case "invalidTitle": toast.error(t("titleInvalid")); break;
-          default: toast.error(t("titleGenerationFailed"));
-        }
-      }
-    } catch {
-      toast.error(t("titleGenerationFailed"));
-    } finally {
-      generatingTitle.current = false;
-      setPending(false);
-    }
-  }
-
-  function ghostButton(icon: "Check" | "Ellipsis", label: string, onPress: () => void, disabled = false) {
+  function ghostButton(icon: "Check" | "Pin" | "PinOff" | "Archive" | "Ellipsis", label: string, onPress: () => void, disabled = false) {
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
         accessibilityState={{ disabled, expanded: icon === "Ellipsis" ? menuOpen : undefined }}
         onPress={onPress} onFocus={() => setActionFocused(true)} onBlur={() => setActionFocused(false)}
-        onHoverIn={() => setActionHovered(true)} onHoverOut={() => setActionHovered(false)}
+        onHoverIn={() => setHoveredAction(icon)}
+        onHoverOut={() => setHoveredAction((current) => current === icon ? null : current)}
         style={({ pressed }) => ({
           width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center",
           backgroundColor: pressed ? colors.surface2 : undefined, opacity: disabled ? 0.45 : 1,
         })}>
-        <Icon name={icon} size={14} color={colors.foregroundMuted} />
+        <Icon name={icon} size={14} color={icon === "Archive" && hoveredAction === icon ? colors.statusDanger : colors.foregroundMuted} />
       </Pressable>
     );
   }
 
+  const pinIcon = workspace.pinnedAt ? "PinOff" : "Pin";
+  const pinLabel = t(workspace.pinnedAt ? "unpin" : "pin");
   const menuItems = menuOpen ? (
     <>
       <WorkspaceMenuItem theme={theme} compact={compact} icon="ArrowUpRight" label={t("openWorkspace")}
         disabled={pending} onPress={selectAction(openWorkspace)} />
-      <WorkspaceMenuItem theme={theme} compact={compact} icon="Pin" label={t(workspace.pinnedAt ? "unpin" : "pin")}
+      <WorkspaceMenuItem theme={theme} compact={compact} icon={pinIcon} label={pinLabel}
         disabled={pending} onPress={selectAction(togglePin)} />
-      <WorkspaceMenuItem theme={theme} compact={compact} icon="Sparkles" label={t("generateTitle")}
-        disabled={pending} onPress={selectAction(() => void requestTitle())} />
       {hasTree && (
         <WorkspaceMenuItem theme={theme} compact={compact} icon="ChevronsUpDown" label={t(expanded ? "collapseAgents" : "expandAgents")}
           disabled={pending} onPress={selectAction(toggleAgents)} />
@@ -317,15 +315,15 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   return (
     <View>
       <Animated.View style={{ opacity, transform: [{ translateX: offset }] }}>
-        <View style={{ flexDirection: "row", marginHorizontal: 4, marginTop: 2, marginBottom: showTree ? 0 : 2 }}>
+        <View ref={rowRef} {...contextProps} style={{ flexDirection: "row", marginHorizontal: 4, marginTop: 2, marginBottom: showTree ? 0 : 2 }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={[tag, title, statusLabel, detail, hostLabel, relativeTime,
+            accessibilityLabel={[title, statusLabel, detail, hostLabel, relativeTime,
               hasTree && t("agentCount", { count: agentCount }), ...workspace.labels].filter(Boolean).join(" · ")}
             accessibilityState={{ selected: active, expanded: expandOnRowPress ? expanded : undefined }}
             accessibilityActions={[{ name: "menu", label: t("workspaceActions") }]}
             onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === "menu") toggleMenu(); }}
-            onPress={selectAction(expandOnRowPress ? toggleAgents : openWorkspace)}
+            onPress={selectAction(expandOnRowPress ? pressExpandableRow : openWorkspace)}
             onLongPress={compact ? toggleMenu : undefined}
             onHoverIn={compact ? undefined : () => setRowHovered(true)}
             onHoverOut={compact ? undefined : () => setRowHovered(false)}
@@ -344,18 +342,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
                 <StatusIndicator status={indicator} size={14} colors={colors} reducedMotion={reducedMotion} />
               )}
               <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
-                {tag && (
-                  <View style={{
-                    height: 17, paddingHorizontal: 5, borderRadius: 4, justifyContent: "center",
-                    alignItems: "center", flexShrink: 0, maxWidth: "35%",
-                    backgroundColor: tagTintBg ?? (active ? cardBg : tagBg),
-                  }}>
-                    <Text numberOfLines={1} style={{
-                      fontSize: 10, lineHeight: 12, fontWeight: "400",
-                      color: tagTintBg ? colors.accent : colors.foregroundMuted,
-                    }}>{tag}</Text>
-                  </View>
-                )}
                 <Text numberOfLines={1} style={{
                   flex: 1, color: colors.foreground, fontSize: 14, fontWeight: active ? "600" : "400",
                 }}>
@@ -424,23 +410,22 @@ export const WorkspaceRow = memo(function WorkspaceRow({
                 flexDirection: "row", opacity: actionsFade,
               }}>
               {mayRead && ghostButton("Check", t("markRead"), markRead, !canSave || pending)}
+              {ghostButton(pinIcon, pinLabel, selectAction(togglePin), pending)}
+              {!inbox && ghostButton("Archive", t("archive"), selectAction(archive), pending || !!workspace.archivingAt)}
               {ghostButton("Ellipsis", t("workspaceActions"), toggleMenu, pending)}
             </Animated.View>
           )}
         </View>
-        {!compact && menuOpen && (
-          <View style={{
-            marginTop: 2, marginBottom: 4, marginLeft: 28, marginRight: 4,
-            borderWidth: 1, borderColor: colors.border, borderRadius: 8, backgroundColor: cardBg, padding: 4,
-          }}>
-            {menuItems}
-          </View>
-        )}
         {showTree && (
           <WorkspaceAgentTree workspaceRef={reference} activeAgentKey={activeAgentKey} theme={theme} layout={layout}
             navigation={navigation} dismiss={dismiss} reducedMotion={reducedMotion} />
         )}
       </Animated.View>
+      {!compact && menuOpen && (
+        <WorkspacePopup anchor={anchor} theme={theme} closeLabel={t("close")} onClose={() => onMenuChange(null)}>
+          {menuItems}
+        </WorkspacePopup>
+      )}
       {compact && menuOpen && (
         <Modal open title={t("workspaceActions")} onOpenChange={(open) => {
           if (!open && !pending) onMenuChange(null);
@@ -453,6 +438,33 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     </View>
   );
 });
+
+function WorkspacePopup({ anchor, theme, closeLabel, onClose, children }: {
+  anchor: { x: number; y: number; above: number; alignRight: boolean };
+  theme: SidebarSurface["theme"];
+  closeLabel: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { width, height } = useWindowDimensions();
+  const [menuHeight, setMenuHeight] = useState(0);
+  const menuWidth = Math.min(204, width - 16);
+  const left = Math.max(8, Math.min(anchor.x - (anchor.alignRight ? menuWidth : 0), width - menuWidth - 8));
+  const top = anchor.y + menuHeight + 12 <= height ? anchor.y + 4 : Math.max(8, anchor.above - menuHeight - 4);
+  return (
+    <Overlay transparent visible onRequestClose={onClose}>
+      <Pressable accessibilityLabel={closeLabel} onPress={onClose} style={{ flex: 1 }} />
+      <View onLayout={(event) => setMenuHeight(event.nativeEvent.layout.height)} style={{
+        position: "absolute", left, top, width: menuWidth, opacity: menuHeight ? 1 : 0,
+        borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, padding: 4,
+        backgroundColor: sidebarPalette(theme.colors).cardBg,
+        shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.18, shadowRadius: 12, elevation: 6,
+      }}>
+        {children}
+      </View>
+    </Overlay>
+  );
+}
 
 function WorkspaceMenuItem({ theme, compact, icon, label, danger, disabled, onPress }: {
   theme: SidebarSurface["theme"];

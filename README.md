@@ -33,7 +33,6 @@ Choose **Settings → Sidebar → Sidebar view → Focus Sidebar**. To switch ba
 - **Search** finds workspaces even in collapsed groups. Use spaces to combine projects across hosts.
 - **Folder paths** appear when you hover over the project name under a workspace title or in a project tree heading. Click the path to copy it.
 - **Archive** can stop running agents and remove a managed worktree. The sidebar asks for confirmation if it detects running agents, uncommitted changes, unpushed commits or unavailable Git status for a worktree. Otherwise it archives immediately.
-- **Titles** are optional. Automatic generation is off by default. Choosing **Generate title** manually also sends up to 1,200 characters of a user prompt to the configured model and can incur provider charges.
 
 ## Local development
 

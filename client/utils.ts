@@ -1,7 +1,6 @@
 import type { PluginTheme, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { SEEN_LIMIT } from "../shared/settings";
 
-export { TITLE_PREFIX, parseWorkspaceTitle } from "../shared/auto-title";
 
 function parseRgb(color: string): number[] | null {
   const value = color.trim();
@@ -38,8 +37,7 @@ export function sidebarPalette(colors: PluginTheme["colors"]) {
   const rowHoverBg = rowChannels
     ? `rgb(${rowChannels.map((channel) => Math.round(channel * (isLight ? 0.96 : 0.92))).join(", ")})`
     : rowBg;
-  const tagTintBg = withAlpha(colors.accent, isLight ? 0.1 : 0.18);
-  return { isLight, canvasBg: isLight ? surface1 : surface0, cardBg, rowHoverBg, hoverBg: rowBg, activeBg: rowBg, tagBg: rowBg, tagTintBg };
+  return { isLight, canvasBg: isLight ? surface1 : surface0, cardBg, rowHoverBg, hoverBg: rowBg, activeBg: rowBg };
 }
 
 type ActivityFields = Pick<PluginWorkspaceSnapshot, "lastPromptAt" | "statusEnteredAt" | "createdAt">;

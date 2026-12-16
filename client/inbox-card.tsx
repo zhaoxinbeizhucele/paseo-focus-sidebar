@@ -136,6 +136,85 @@ function TopShimmer({ width, tone }: { width: number; tone: string }) {
   );
 }
 
+const LIVE_BORDER_WIDTH = 1;
+const LIVE_SWEEP_LAYERS = Array.from({ length: 32 }, (_, index) => ({
+  width: 3,
+  opacity: Math.pow(Math.sin(Math.PI * (index + 0.5) / 32), 2) * 0.85,
+}));
+const LIVE_SWEEP_WIDTH = LIVE_SWEEP_LAYERS.reduce((total, layer) => total + layer.width, 0);
+
+function LiveSweep({ width, tone }: { width: number; tone: string }) {
+  const progress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const sweep = Animated.loop(Animated.timing(progress, {
+      ...TIMING, toValue: 1, duration: 3800, easing: Easing.linear,
+    }));
+    sweep.start();
+    return () => sweep.stop();
+  }, [progress]);
+
+  const translateX = progress.interpolate({
+    inputRange: [0, 0.55, 1],
+    outputRange: [-LIVE_SWEEP_WIDTH, width, width],
+  });
+  const sweepOpacity = progress.interpolate({
+    inputRange: [0, 0.08, 0.47, 0.55, 1],
+    outputRange: [0, 1, 1, 0, 0],
+  });
+
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0,
+      height: RADIUS, zIndex: 0, overflow: "hidden" }}>
+      <Animated.View style={{ width: LIVE_SWEEP_WIDTH, height: RADIUS, flexDirection: "row",
+        opacity: sweepOpacity, transform: [{ translateX }] }}>
+        {LIVE_SWEEP_LAYERS.map(({ width, opacity }, index) => (
+          <View key={index} style={{ width, height: RADIUS, opacity, backgroundColor: tone }} />
+        ))}
+      </Animated.View>
+    </View>
+  );
+}
+
+export function LiveCard({ count, theme, compact, reducedMotion, children }: {
+  count: number;
+  theme: PluginTheme;
+  compact: boolean;
+  reducedMotion: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation(messages);
+  const { colors } = theme;
+  const { isLight, cardBg } = sidebarPalette(colors);
+  const runningColor = isLight ? "#3B82F6" : "#60A5FA";
+  const [width, setWidth] = useState(0);
+
+  return (
+    <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} style={{
+      marginTop: 12, padding: LIVE_BORDER_WIDTH, borderRadius: RADIUS, overflow: "hidden",
+      backgroundColor: withAlpha(runningColor, isLight ? 0.28 : 0.32) ?? colors.border,
+    }}>
+      {!reducedMotion && width > 0 && <LiveSweep width={width} tone={runningColor} />}
+      <View style={{
+        zIndex: 1, borderRadius: RADIUS - LIVE_BORDER_WIDTH, overflow: "hidden",
+        backgroundColor: cardBg, paddingBottom: 4,
+      }}>
+        <View style={{ minHeight: compact ? 30 : 25, flexDirection: "row", alignItems: "center", gap: 6,
+          paddingHorizontal: 12, paddingTop: 7, paddingBottom: 3 }}>
+          <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="Activity" size={12} color={runningColor} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 5 }}>
+            <Text accessibilityRole="header" numberOfLines={1}
+              style={{ flexShrink: 1, color: colors.foregroundMuted, fontWeight: "600", fontSize: 11.5 }}>{t("live")}</Text>
+            <Text style={{ fontSize: 10, color: colors.foregroundMuted, opacity: 0.75 }}>{count}</Text>
+          </View>
+        </View>
+        {children}
+      </View>
+    </View>
+  );
+}
+
 export function InboxCard({
   styleMode, urgent, count, canMarkAllRead, markAllReadDisabled, onMarkAllRead,
   theme, compact, reducedMotion, children,

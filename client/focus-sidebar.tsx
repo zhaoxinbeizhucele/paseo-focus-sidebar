@@ -17,10 +17,11 @@ import {
 } from "./controls";
 import { ProjectDock, type ProjectSignal } from "./dock";
 import { FloatingStatusBar } from "./floating-status-bar";
-import { InboxCard } from "./inbox-card";
+import { InboxCard, LiveCard } from "./inbox-card";
 import {
-  agentGroupKeys, compareActivity, compareWorkspaces, countWorkspaceAgents, createActivityBucketer,
-  findDuplicateProjectNames, isCollapsibleSection, orderProjects, SECTIONS, type CollapsibleSection, type Section,
+  agentAttentionPriority, agentGroupKeys, compareActivity, compareWorkspaces, countWorkspaceAgents, createActivityBucketer,
+  findDuplicateProjectNames, findSubagentWorkspaceKeys, isCollapsibleSection, isHiddenSubagentWorkspace,
+  orderProjects, pickActionableWorkspaceAgent, SECTIONS, workspaceLineageGroupKeys, type CollapsibleSection, type Section,
 } from "./sidebar-data";
 import { animateLayout, AnimatedChevron, USE_NATIVE_DRIVER, useReducedMotion } from "./indicators";
 import {
@@ -32,7 +33,7 @@ const DEFAULTS = focusSettings.schema.parse({});
 const PAGE_SIZE = 10;
 const SIGNAL_PRIORITY: readonly ProjectSignal[] = ["failed", "needs_input", "attention", "running"];
 const SECTION_ICONS = {
-  live: "Activity", pinned: "Pin", today: "Clock", recentWindow: "Clock",
+  pinned: "Pin", today: "Clock",
   recent: "Clock", scheduled: "Clock", older: "Archive",
 };
 
@@ -41,7 +42,9 @@ type ReadEntry = readonly [workspaceKey: string, token: string];
 type CardEdges = { start?: boolean; end?: boolean; divider?: boolean };
 type ListItem = (
   | { type: "inboxCard"; key: "inboxCard"; workspaces: readonly WorkspaceRef[]; urgent: boolean }
-  | { type: "section"; key: Exclude<Section, "inbox">; count: number }
+  | { type: "liveCard"; key: "liveCard"; workspaces: readonly WorkspaceRef[] }
+  | { type: "section"; key: Exclude<Section, "inbox" | "live" | "recentWindow">; count: number; title?: string }
+  | { type: "subdivider"; key: "recentWindowDivider"; title: string; count: number; card: CardEdges }
   | { type: "workspace"; key: string; reference: WorkspaceRef; inbox: boolean }
   | { type: "project"; key: string; reference: ProjectRef }
   | { type: "more"; key: string; groupKey: string; remaining: number; canCollapse: boolean }
@@ -178,7 +181,7 @@ export function FocusSidebar({
     where: (project) => !!projectTerm && projectMatchesSearch(project, projectTerm, hostLabels),
   });
   const [openSections, setOpenSections] = useState<Record<CollapsibleSection, boolean>>({
-    recent: false, older: false, scheduled: false,
+    today: true, recent: false, older: false, scheduled: false,
   });
   const [extraCounts, setExtraCounts] = useState<Record<string, number>>({});
   const [agentExpansion, setAgentExpansion] = useState<Record<string, boolean>>({});
@@ -279,6 +282,25 @@ export function FocusSidebar({
     groupBy: agentGroupKeys,
   });
   const agentCounts = useMemo(() => countWorkspaceAgents(agentGroupsByWorkspace), [agentGroupsByWorkspace]);
+  const workspaceLineage = useWorkspaces({
+    where: (workspace) => !workspace.background,
+    groupBy: workspaceLineageGroupKeys,
+  });
+  const subagentWorkspaceKeys = useMemo(
+    () => findSubagentWorkspaceKeys(workspaceLineage, agentGroupsByWorkspace),
+    [workspaceLineage, agentGroupsByWorkspace],
+  );
+  const actionableAgentGroups = useAgents({
+    where: (agent) => !agent.background && agentAttentionPriority(agent) !== null,
+    orderBy: ["lastActivityAt", "desc"],
+    groupBy: (agent) => String(agentAttentionPriority(agent)),
+  });
+  const agentTreeRef = useRef({ agentGroupsByWorkspace, actionableAgentGroups });
+  agentTreeRef.current = { agentGroupsByWorkspace, actionableAgentGroups };
+  const getActionableAgent = useCallback((workspaceKey: string) => {
+    const groups = agentTreeRef.current;
+    return pickActionableWorkspaceAgent(workspaceKey, groups.agentGroupsByWorkspace, groups.actionableAgentGroups);
+  }, []);
   const runningGroups = useAgents({
     where: (agent) => agent.status === "running",
     groupBy: (agent) => agent.workspace.key,
@@ -297,7 +319,8 @@ export function FocusSidebar({
 
   // The same projection gives non-empty project recency and Inbox signals without fetching rows.
   const activityAndInbox = useWorkspaces({
-    where: (workspace) => !workspace.background,
+    where: (workspace) => !workspace.background &&
+      !isHiddenSubagentWorkspace(workspace, subagentWorkspaceKeys, values.hideSubagentWorkspaces),
     orderBy: compareActivity,
     groupBy: (workspace) => {
       const key = workspace.project.key;
@@ -345,6 +368,7 @@ export function FocusSidebar({
     hosts: activeHostFilter,
     where: (workspace) => {
       if (workspace.background || !projectInScope(workspace.project.key)) return false;
+      if (isHiddenSubagentWorkspace(workspace, subagentWorkspaceKeys, values.hideSubagentWorkspaces)) return false;
       if (values.hideScheduled && scheduledKeys.has(workspace.ref.key)) return false;
       return !term || [
         workspace.title, workspace.name, workspace.projectDisplayName, workspace.branch, workspace.directory,
@@ -374,12 +398,14 @@ export function FocusSidebar({
     },
   });
 
+  const recentBlockTitle = t(recentSectionMode === "off" ? "today" : "recentBlock");
+  const recentWindowTitle = t(recentSectionMode === "yesterday" ? "yesterday" : "lastThreeDays");
   const { items, readEntries } = useMemo(() => {
     const items: ListItem[] = [];
     const readEntries: ReadEntry[] = [];
     const groupsByKey = new Map(workspaceGroups.map((group) => [group.key, group.items]));
     const inboxKeys = new Set(groupsByKey.get("inbox")?.map((reference) => reference.key));
-    const addRows = (workspaces: readonly WorkspaceRef[], groupKey?: string, initialLimit = workspaces.length) => {
+    const addRows = (workspaces: readonly WorkspaceRef[], groupKey?: string, initialLimit = workspaces.length, endsCard = true) => {
       const extraCount = groupKey ? extraCounts[groupKey] ?? 0 : 0;
       const shown = Math.min(workspaces.length, initialLimit + extraCount);
       const remaining = workspaces.length - shown;
@@ -389,7 +415,7 @@ export function FocusSidebar({
       workspaces.slice(0, shown).forEach((reference, index) => {
         items.push({
           type: "workspace", key: "workspace:" + reference.key, reference, inbox: inboxKeys.has(reference.key),
-          card: groupKey ? { divider: index > 0, end: index === shown - 1 && !hasMoreRow } : undefined,
+          card: groupKey ? { divider: index > 0, end: endsCard && index === shown - 1 && !hasMoreRow } : undefined,
         });
       });
       if (groupKey && hasMoreRow) {
@@ -417,23 +443,47 @@ export function FocusSidebar({
       }
       for (const section of SECTIONS) {
         if (isTree && section !== "scheduled" && section !== "older") continue;
+        if (section === "recentWindow") continue;
         const workspaces = groupsByKey.get(section) ?? [];
+        if (section === "today") {
+          const recentWindow = groupsByKey.get("recentWindow") ?? [];
+          if (!workspaces.length && !recentWindow.length) continue;
+          items.push({
+            type: "section", key: "today", count: workspaces.length + recentWindow.length,
+            title: recentBlockTitle,
+            card: openSections.today ? { start: true } : undefined,
+          });
+          if (!openSections.today) continue;
+          addRows(workspaces, "today", workspaces.length, !recentWindow.length);
+          if (workspaces.length && recentWindow.length) {
+            items.push({
+              type: "subdivider", key: "recentWindowDivider", title: recentWindowTitle,
+              count: recentWindow.length, card: {},
+            });
+          }
+          if (recentWindow.length) addRows(recentWindow, "recentWindow", Math.max(4, 7 - workspaces.length));
+          continue;
+        }
         if (!workspaces.length) continue;
         if (section === "inbox") {
           items.push({ type: "inboxCard", key: "inboxCard", workspaces,
             urgent: Boolean(groupsByKey.get("inboxUrgent")?.length) });
           continue;
         }
+        if (section === "live") {
+          items.push({ type: "liveCard", key: "liveCard", workspaces });
+          continue;
+        }
         const collapsible = isCollapsibleSection(section);
         const expanded = !collapsible || openSections[section];
-        const initialLimit = section === "recentWindow" ? 4 : collapsible ? PAGE_SIZE : workspaces.length;
+        const initialLimit = collapsible ? PAGE_SIZE : workspaces.length;
         items.push({ type: "section", key: section, count: workspaces.length, card: expanded ? { start: true } : undefined });
         if (expanded) addRows(workspaces, section, initialLimit);
       }
       if (!items.length) items.push({ type: "notice", key: "empty" });
     }
     return { items, readEntries };
-  }, [workspaceGroups, term, projectOrder.picker, isTree, openSections, extraCounts]);
+  }, [workspaceGroups, term, projectOrder.picker, isTree, openSections, extraCounts, recentBlockTitle, recentWindowTitle]);
 
   const { compact } = layout;
   const listRef = useRef<NativeFlatList<ListItem>>(null);
@@ -473,12 +523,11 @@ export function FocusSidebar({
   const inboxUrgent = inboxItem?.type === "inboxCard" && inboxItem.urgent;
   const inboxWorkspaceKeys = useMemo(() => inboxItem?.type === "inboxCard"
     ? inboxItem.workspaces.map((workspace) => workspace.key) : [], [inboxItem]);
-  const liveStartIndex = items.findIndex((item) => item.type === "section" && item.key === "live");
-  const liveSection = items[liveStartIndex];
-  const liveCount = liveSection?.type === "section" ? liveSection.count : 0;
-  const liveEndIndex = liveStartIndex >= 0 ? liveStartIndex + liveCount : -1;
+  const liveIndex = items.findIndex((item) => item.type === "liveCard");
+  const liveItem = items[liveIndex];
+  const liveCount = liveItem?.type === "liveCard" ? liveItem.workspaces.length : 0;
   const showInboxPill = !term && !isTree && inboxIndex >= 0 && inboxCount > 0 && minVisibleIndex > inboxIndex;
-  const showLivePill = !term && !isTree && liveEndIndex >= 0 && liveCount > 0 && minVisibleIndex > liveEndIndex;
+  const showLivePill = !term && !isTree && liveIndex >= 0 && liveCount > 0 && minVisibleIndex > liveIndex;
 
   const prevInboxKeysRef = useRef<Set<string> | null>(null);
   const [inboxPulseSeq, setInboxPulseSeq] = useState(0);
@@ -503,7 +552,7 @@ export function FocusSidebar({
     setOpenMenuKey(null);
     clearHoverPath();
     listRef.current?.scrollToIndex({
-      index: liveStartIndex, animated: !reducedMotion, viewPosition: 0, viewOffset: liveViewOffset,
+      index: liveIndex, animated: !reducedMotion, viewPosition: 0, viewOffset: liveViewOffset,
     });
   }
 
@@ -606,7 +655,6 @@ export function FocusSidebar({
   const listExtraData = useMemo(() => ({
     inboxStyle: values.inboxStyle,
     multiAgentTap: values.multiAgentTap,
-    cleanTitlePrefix: values.cleanTitlePrefix,
     reducedMotion,
     activeWorkspaceKey: active.workspace?.key,
     activeAgentKey: active.agent?.key,
@@ -616,7 +664,7 @@ export function FocusSidebar({
     now,
     theme,
     compact,
-  }), [values.inboxStyle, values.multiAgentTap, values.cleanTitlePrefix, reducedMotion,
+  }), [values.inboxStyle, values.multiAgentTap, reducedMotion,
     active.workspace?.key, active.agent?.key, openMenuKey, agentExpansion, canSave, now, theme, compact]);
   const toolbarSize = compact ? 34 : 30;
   const hasFilters = Boolean(term || projectFilterKey || hostFilterId || currentSpace);
@@ -643,7 +691,8 @@ export function FocusSidebar({
       expanded={agentExpansion[reference.key] ?? false} reducedMotion={reducedMotion}
       agentCount={agentCounts.get(reference.key) ?? 0} multiAgentTap={values.multiAgentTap}
       getRunningAgentCount={getRunningAgentCount}
-      cleanTitlePrefix={values.cleanTitlePrefix} hostLabels={hostLabels}
+      getActionableAgent={getActionableAgent}
+      hostLabels={hostLabels}
       duplicateProjectNames={duplicateProjectNames} primaryHostId={hosts[0]?.serverId} now={now} canSave={canSave}
       menuOpen={openMenuKey === reference.key} onMenuChange={setOpenMenuKey}
       onHoverPath={onHoverPath}
@@ -666,7 +715,31 @@ export function FocusSidebar({
         </InboxCard>
       );
     }
+    if (item.type === "liveCard") {
+      return (
+        <LiveCard count={item.workspaces.length} theme={theme} compact={compact} reducedMotion={reducedMotion}>
+          {item.workspaces.map((reference, index) => (
+            <Fragment key={reference.key}>
+              {index > 0 && <View style={dividerStyle} />}
+              {renderWorkspace(reference, false)}
+            </Fragment>
+          ))}
+        </LiveCard>
+      );
+    }
     if (item.type === "workspace") return renderWorkspace(item.reference, item.inbox);
+    if (item.type === "subdivider") {
+      const line = { flex: 1, height: 0.5, backgroundColor: colors.border };
+      return (
+        <View style={{
+          flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 7, paddingBottom: 4,
+        }}>
+          <View style={line} />
+          <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{item.title} · {item.count}</Text>
+          <View style={line} />
+        </View>
+      );
+    }
     if (item.type === "project") {
       const name = projectNames.get(item.reference.key) ?? item.reference.id;
       const hostLabel = projectHostLabel(item.reference, name);
@@ -723,8 +796,7 @@ export function FocusSidebar({
     const section = item.key;
     const color = colors.foregroundMuted;
     const title = section === "recent" ? t("recent", { days: staleDays })
-      : section === "recentWindow" ? t(recentSectionMode === "yesterday" ? "yesterday" : "lastThreeDays")
-      : t(section);
+      : item.title ?? t(section);
     const heading = (
       <>
         <View style={headerIconStyle}>

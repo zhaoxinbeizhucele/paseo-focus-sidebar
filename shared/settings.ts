@@ -11,11 +11,11 @@ export const focusSettings = defineSettings({
   schema: z.object({
     pinnedProjectKeys: z.array(z.string()).default([]),
     dockAutoFill: z.boolean().default(false),
-    cleanTitlePrefix: z.boolean().default(true),
     multiAgentTap: z.enum(["expand", "open"]).default("expand"),
     recentSectionMode: z.enum(["3days", "yesterday", "off"]).default("3days"),
     staleDays: z.union([z.literal(3), z.literal(7), z.literal(14), z.literal(30)]).default(7),
     hideScheduled: z.boolean().default(false),
+    hideSubagentWorkspaces: z.boolean().default(true),
     spacesEnabled: z.boolean().default(false),
     spaces: z.array(z.object({
       id: z.string(),

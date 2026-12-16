@@ -14,13 +14,11 @@
     "OVERVIEW.*.md",
     "assets/",
     "index.client.tsx",
-    "index.server.ts",
     "client/",
-    "server/",
     "shared/"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.19.3",

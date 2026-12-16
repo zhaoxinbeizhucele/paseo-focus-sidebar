@@ -1,26 +1,21 @@
-import type { RpcOutput } from "@getpaseo/plugin";
 import {
-  useHosts, useProjects, useRpc, useSettings, useTranslation, useWorkspaces,
+  useHosts, useProjects, useSettings, useTranslation, useWorkspaces,
   type PluginSurfaceProps,
 } from "@getpaseo/plugin/client";
 import {
   FlatList, Modal, ScrollView, SettingsAction, SettingsCard, SettingsRow, SettingsSection,
   SettingsSelect, SettingsSwitch, TextInput, useToast,
 } from "@getpaseo/plugin/client/ui";
-import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
-import {
-  autoTitleSettings, getTitleDefaults, listTitleModelsRpc, normalizeTitleOverrides, type AutoTitleSettings,
-} from "../shared/auto-title";
+import { useState } from "react";
+import { Text, View } from "react-native";
 import { DOCK_LIMIT, focusSettings, type FocusSettings } from "../shared/settings";
 import { messages } from "./translations";
 import {
   HostTabs, ProjectGroupHeader, ProjectPickerEmpty, buildGroupedProjectItems, countHostProjects,
-  ModelChoice, PickerFooter, ProjectChoice, ProjectSearch, SidebarButton, compareProjectSearch, insetInputStyle,
+  PickerFooter, ProjectChoice, ProjectSearch, SidebarButton, compareProjectSearch, insetInputStyle,
   pickerBodyStyle, pickerContentStyle, projectMatchesSearch,
 } from "./controls";
 import { compareActivity } from "./sidebar-data";
-import { sidebarPalette } from "./utils";
 
 const DAYS = { "3": 3, "7": 7, "14": 14, "30": 30 } as const;
 const DAY_OPTIONS = ["3", "7", "14", "30"] as const;
@@ -31,7 +26,7 @@ function toggleKey(keys: string[], key: string) {
   return keys.includes(key) ? keys.filter((value) => value !== key) : [...keys, key];
 }
 
-export function SettingsScreen({ theme, host }: PluginSurfaceProps) {
+export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const { t } = useTranslation(messages);
   const toast = useToast();
   const settings = useSettings(focusSettings);
@@ -167,12 +162,10 @@ export function SettingsScreen({ theme, host }: PluginSurfaceProps) {
               onValueChange={(value) => void save({ staleDays: DAYS[value] })} />
             <SettingsSwitch label={t("hideScheduled")} value={values.hideScheduled} disabled={saving}
               onValueChange={(hideScheduled) => void save({ hideScheduled })} />
+            <SettingsSwitch label={t("hideSubagentWorkspaces")} value={values.hideSubagentWorkspaces} disabled={saving}
+              onValueChange={(hideSubagentWorkspaces) => void save({ hideSubagentWorkspaces })} />
           </SettingsCard>
         </SettingsSection>
-        <AutoTitleSection key={host.id} theme={theme} prefixSwitch={
-          <SettingsSwitch label={t("cleanTitle")} value={values.cleanTitlePrefix} disabled={saving}
-            onValueChange={(cleanTitlePrefix) => void save({ cleanTitlePrefix })} />
-        } />
         <SettingsSection title={t("spaces")}>
           <SettingsCard>
             <SettingsSwitch label={t("enableSpaces")} value={values.spacesEnabled} disabled={saving}
@@ -276,208 +269,5 @@ export function SettingsScreen({ theme, host }: PluginSurfaceProps) {
         </Modal>
       )}
     </View>
-  );
-}
-
-type TitleModel = RpcOutput<typeof listTitleModelsRpc>["models"][number];
-
-function modelSearchRank(model: TitleModel, term: string) {
-  const name = model.modelLabel.toLowerCase();
-  if (name.startsWith(term)) return 0;
-  if (name.includes(term)) return 1;
-  if (model.value.toLowerCase().includes(term) || model.providerLabel.toLowerCase().includes(term)) return 2;
-  return -1;
-}
-
-function AutoTitleSection({ theme, prefixSwitch }: Pick<PluginSurfaceProps, "theme"> & { prefixSwitch: ReactNode }) {
-  const { t, locale } = useTranslation(messages);
-  const toast = useToast();
-  const settings = useSettings(autoTitleSettings);
-  const listModels = useRpc(listTitleModelsRpc);
-  const [models, setModels] = useState<TitleModel[] | null>(null);
-  const [dialog, setDialog] = useState<"model" | "prompt" | null>(null);
-  const [selectedModel, setSelectedModel] = useState("");
-  const [modelSearch, setModelSearch] = useState("");
-  const [providerFilter, setProviderFilter] = useState("");
-  const [prefixes, setPrefixes] = useState("");
-  const [customPrompt, setCustomPrompt] = useState("");
-  const [focusedInput, setFocusedInput] = useState<"prefixes" | "prompt" | null>(null);
-  const { colors } = theme;
-  const { isLight, cardBg } = sidebarPalette(colors);
-
-  useEffect(() => {
-    let active = true;
-    void listModels({}).then(({ models }) => {
-      if (active) setModels(models);
-    }).catch(() => {
-      if (active) setModels([]);
-    });
-    return () => { active = false; };
-  }, [listModels]);
-
-  async function save(patch: Partial<AutoTitleSettings>) {
-    if (settings.status !== "ready" || settings.saving) return false;
-    const saved = await settings.save({ ...settings.values, ...patch }, settings.revision);
-    if (!saved) toast.error(t("saveFailed"));
-    return saved;
-  }
-
-  if (settings.status !== "ready") {
-    return (
-      <SettingsSection title={t("autoTitle")}>
-        <SettingsCard>
-          {prefixSwitch}
-          {settings.status === "loading" ? <SettingsRow label={t("loadingSettings")} /> : (
-            <SettingsAction label={t("settingsUnavailable")} actionLabel={t("reload")}
-              onPress={() => void settings.reload()} />
-          )}
-        </SettingsCard>
-      </SettingsSection>
-    );
-  }
-
-  const { values, saving } = settings;
-  const modelHint = values.provider
-    ? models?.find(({ value }) => value === values.provider)?.label ?? values.provider
-    : t("followWorkspaceModel");
-  const providerOptions = new Map((models ?? []).map(({ provider, providerLabel }) => [provider, providerLabel]));
-  const modelTerm = modelSearch.trim().toLowerCase();
-  const matchingModels = (models ?? []).filter(({ provider }) => !providerFilter || provider === providerFilter);
-  const modelChoices = modelTerm ? matchingModels
-    .map((model) => ({ model, rank: modelSearchRank(model, modelTerm) }))
-    .filter(({ rank }) => rank >= 0)
-    .sort((a, b) => a.rank - b.rank || a.model.modelLabel.localeCompare(b.model.modelLabel))
-    .map(({ model }) => model)
-    : matchingModels;
-  const pickerModels = !modelTerm && !providerFilter
-    ? [{ value: "", modelLabel: t("followWorkspaceModel"), providerLabel: "" }, ...modelChoices]
-    : modelChoices;
-  const defaults = getTitleDefaults(locale);
-  const inputBox = (input: typeof focusedInput) => ({
-    borderWidth: 1, borderRadius: 8, backgroundColor: colors.surface1,
-    borderColor: focusedInput === input ? colors.accent : colors.border,
-  });
-
-  function fillPrompt(nextPrefixes: string, nextPrompt: string) {
-    setPrefixes(nextPrefixes);
-    setCustomPrompt(nextPrompt);
-  }
-
-  function closeDialog() {
-    setFocusedInput(null);
-    setDialog(null);
-  }
-  const inputStyle = [insetInputStyle, { color: colors.foreground, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13 }];
-
-  return (
-    <SettingsSection title={t("autoTitle")}>
-      <SettingsCard>
-        {prefixSwitch}
-        <SettingsSwitch label={t("autoTitleEnabled")} hint={t("autoTitleHint")} value={values.enabled}
-          disabled={saving} onValueChange={(enabled) => void save({ enabled })} />
-        <SettingsAction label={t("titleModel")} hint={modelHint} actionLabel={t("chooseModel")} disabled={saving}
-          onPress={() => {
-            setSelectedModel(values.provider);
-            setModelSearch("");
-            setProviderFilter("");
-            setDialog("model");
-          }} />
-        <SettingsSwitch label={t("titleDisableThinking")} value={values.disableThinking}
-          disabled={saving} onValueChange={(disableThinking) => void save({ disableThinking })} />
-        <SettingsAction label={t("prefixesAndPrompt")} actionLabel={t("editTitlePrompt")} disabled={saving}
-          onPress={() => {
-            fillPrompt(values.prefixes.trim() ? values.prefixes : defaults.prefixes,
-              values.customPrompt.trim() ? values.customPrompt : defaults.customPrompt);
-            setDialog("prompt");
-          }} />
-      </SettingsCard>
-      {dialog === "model" && (
-        <Modal open title={t("chooseModel")} onOpenChange={(open) => { if (!open && !saving) closeDialog(); }}>
-          <Modal.Content scrollable={false} style={pickerBodyStyle} contentContainerStyle={pickerContentStyle}>
-            <ProjectSearch theme={theme} value={modelSearch} onChangeText={setModelSearch}
-              placeholder={t("searchModels")} clearLabel={t("clearModelSearch")} />
-            {providerOptions.size > 1 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-                style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6 }}>
-                {[["", t("all")] as const, ...providerOptions].map(([provider, label]) => {
-                  const selected = providerFilter === provider;
-                  return (
-                    <Pressable key={provider} accessibilityRole="button" accessibilityState={{ selected }}
-                      accessibilityLabel={label} onPress={() => setProviderFilter(provider)}
-                      style={({ pressed }) => ({
-                        height: 34, maxWidth: 208, borderRadius: 7, paddingHorizontal: 8,
-                        flexDirection: "row", alignItems: "center", borderWidth: 1,
-                        borderColor: selected ? colors.accent : colors.border,
-                        backgroundColor: pressed || (selected && !isLight) ? colors.surface2 : cardBg,
-                      })}>
-                      <Text numberOfLines={1} style={{ flexShrink: 1,
-                        color: selected ? colors.accent : colors.foreground, fontSize: 11.5 }}>{label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            )}
-            <FlatList data={pickerModels} keyExtractor={(item) => item.value} extraData={selectedModel}
-              renderItem={({ item }) => (
-                <ModelChoice theme={theme} label={item.modelLabel}
-                  detail={item.value || t("followWorkspaceModelHint")} providerLabel={item.providerLabel}
-                  selected={selectedModel === item.value} disabled={saving}
-                  onPress={() => setSelectedModel(item.value)} />
-              )}
-              ListEmptyComponent={models !== null
-                ? <Text style={{ color: colors.foregroundMuted }}>{t("noMatchingModels")}</Text> : undefined}
-              ListFooterComponent={models === null
-                ? <Text style={{ color: colors.foregroundMuted }}>{t("loadingModels")}</Text> : undefined}
-              keyboardShouldPersistTaps="handled" style={pickerBodyStyle} contentContainerStyle={{ gap: 6 }} />
-            <PickerFooter theme={theme}>
-              <SidebarButton theme={theme} compact variant="secondary" label={t("cancel")} text={t("cancel")}
-                disabled={saving} onPress={closeDialog} />
-              <SidebarButton theme={theme} compact variant="primary" label={t("save")} text={t("save")}
-                disabled={saving} onPress={async () => {
-                  if (selectedModel === values.provider || await save({ provider: selectedModel })) closeDialog();
-                }} />
-            </PickerFooter>
-          </Modal.Content>
-        </Modal>
-      )}
-      {dialog === "prompt" && (
-        <Modal open title={t("prefixesAndPrompt")} onOpenChange={(open) => { if (!open && !saving) closeDialog(); }}>
-          <Modal.Content contentContainerStyle={pickerContentStyle}>
-            <View style={{ gap: 5 }}>
-              <Text style={{ color: colors.foreground }}>{t("customTitlePrefixes")}</Text>
-              <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{t("customTitlePrefixesHint")}</Text>
-              <View style={inputBox("prefixes")}>
-                <TextInput accessibilityLabel={t("customTitlePrefixes")} value={prefixes} onChangeText={setPrefixes}
-                  editable={!saving} multiline selectionColor={colors.accent} underlineColorAndroid="transparent"
-                  onFocus={() => setFocusedInput("prefixes")} onBlur={() => setFocusedInput(null)}
-                  style={inputStyle} />
-              </View>
-            </View>
-            <View style={{ gap: 5 }}>
-              <Text style={{ color: colors.foreground }}>{t("customTitlePrompt")}</Text>
-              <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{t("customTitlePromptHint")}</Text>
-              <View style={inputBox("prompt")}>
-                <TextInput accessibilityLabel={t("customTitlePrompt")} value={customPrompt} onChangeText={setCustomPrompt}
-                  editable={!saving} multiline selectionColor={colors.accent} underlineColorAndroid="transparent"
-                  onFocus={() => setFocusedInput("prompt")} onBlur={() => setFocusedInput(null)}
-                  style={[inputStyle, { minHeight: 92, textAlignVertical: "top" }]} />
-              </View>
-            </View>
-            <PickerFooter theme={theme}>
-              <SidebarButton theme={theme} compact variant="secondary" label={t("resetTitleDefaults")}
-                text={t("resetTitleDefaults")}
-                disabled={saving || (prefixes === defaults.prefixes && customPrompt === defaults.customPrompt)}
-                onPress={() => fillPrompt(defaults.prefixes, defaults.customPrompt)} />
-              <SidebarButton theme={theme} compact variant="secondary" label={t("cancel")} text={t("cancel")}
-                disabled={saving} onPress={closeDialog} />
-              <SidebarButton theme={theme} compact variant="primary" label={t("save")} text={t("save")}
-                disabled={saving} onPress={async () => {
-                  if (await save(normalizeTitleOverrides({ prefixes, customPrompt }, defaults))) closeDialog();
-                }} />
-            </PickerFooter>
-          </Modal.Content>
-        </Modal>
-      )}
-    </SettingsSection>
   );
 }

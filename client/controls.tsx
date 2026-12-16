@@ -87,45 +87,6 @@ export function ProjectSearch({ theme, value, onChangeText, placeholder, accessi
   );
 }
 
-export function ModelChoice({ theme, label, detail, providerLabel, selected, disabled, onPress }: {
-  theme: PluginTheme;
-  label: string;
-  detail: string;
-  providerLabel?: string;
-  selected: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = theme;
-  const [hovered, setHovered] = useState(false);
-  return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled }}
-      accessibilityLabel={[label, detail, providerLabel].filter(Boolean).join(" · ")}
-      disabled={disabled} onPress={onPress}
-      onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
-      style={({ pressed }) => ({
-        flexDirection: "row", alignItems: "center", gap: 8, minHeight: 46, paddingVertical: 8,
-        paddingHorizontal: 12, borderRadius: 8, borderWidth: 1,
-        borderColor: selected ? colors.accent : "transparent",
-        backgroundColor: selected || pressed || (hovered && !disabled) ? colors.surface2 : colors.surface1,
-        opacity: disabled ? 0.45 : 1,
-      })}>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 13 }}>{label}</Text>
-        <Text numberOfLines={providerLabel ? 1 : 2} style={{ color: colors.foregroundMuted, fontSize: 11 }}>{detail}</Text>
-      </View>
-      {!!providerLabel && (
-        <Text numberOfLines={1} style={{ maxWidth: "35%", color: colors.foregroundMuted, fontSize: 11 }}>
-          {providerLabel}
-        </Text>
-      )}
-      <View style={{ width: 16 }}>
-        {selected && <Icon name="Check" size={16} color={colors.accent} />}
-      </View>
-    </Pressable>
-  );
-}
-
 export function SidebarButton({
   theme, compact, label, onPress, icon, text, selected, disabled, danger, subtle, toolbar, spaceTab, variant,
 }: {
