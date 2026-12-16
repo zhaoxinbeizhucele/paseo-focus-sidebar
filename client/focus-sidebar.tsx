@@ -23,7 +23,7 @@ import {
   findDuplicateProjectNames, findSubagentWorkspaceKeys, isCollapsibleSection, isHiddenSubagentWorkspace,
   orderProjects, pickActionableWorkspaceAgent, SECTIONS, workspaceLineageGroupKeys, type CollapsibleSection, type Section,
 } from "./sidebar-data";
-import { animateLayout, AnimatedChevron, USE_NATIVE_DRIVER, useReducedMotion } from "./indicators";
+import { animateLayout, AnimatedChevron, isLiveIndicator, USE_NATIVE_DRIVER, useReducedMotion } from "./indicators";
 import {
   addUnread, isInboxCandidate, rememberInbox, removeUnread, sidebarPalette, withAlpha, workspaceActivityTime, workspaceInboxToken,
 } from "./utils";
@@ -31,7 +31,7 @@ import { WorkspaceRow } from "./workspace-row";
 
 const DEFAULTS = focusSettings.schema.parse({});
 const PAGE_SIZE = 10;
-const SIGNAL_PRIORITY: readonly ProjectSignal[] = ["failed", "needs_input", "attention", "running"];
+const SIGNAL_PRIORITY: readonly ProjectSignal[] = ["failed", "needs_input", "attention", "running", "waiting"];
 const SECTION_ICONS = {
   pinned: "Pin", today: "Clock",
   recent: "Clock", scheduled: "Clock", older: "Archive",
@@ -326,7 +326,7 @@ export function FocusSidebar({
       const key = workspace.project.key;
       const groups = ["project:" + key];
       if ((!values.hideScheduled || !scheduledKeys.has(workspace.ref.key)) &&
-        (workspace.indicator === "running" || isInboxCandidate(workspace, values.seenInbox, values.unreadInbox))) {
+        (isLiveIndicator(workspace.indicator) || isInboxCandidate(workspace, values.seenInbox, values.unreadInbox))) {
         const signal = workspace.indicator === "done" ? "attention" : workspace.indicator;
         groups.push(signal + ":" + key);
       }
@@ -381,7 +381,7 @@ export function FocusSidebar({
       if (term) return inbox ? ["search", "inbox"] : "search";
       const section: Section = inbox ? "inbox"
         : scheduledKeys.has(workspace.ref.key) ? "scheduled"
-        : workspace.indicator === "running" ? "live"
+        : isLiveIndicator(workspace.indicator) ? "live"
         : workspace.pinnedAt ? "pinned"
         : activityBucket(workspaceActivityTime(workspace));
       const groups = isTree && section !== "scheduled" && section !== "older"

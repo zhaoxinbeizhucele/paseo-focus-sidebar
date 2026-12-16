@@ -1,15 +1,14 @@
-import type { WorkspaceIndicator } from "@getpaseo/plugin";
 import { useTranslation, type PluginSidebarViewProps, type ProjectRef } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { Pressable } from "react-native";
 import { ProjectLabel } from "./controls";
-import { StatusIndicator } from "./indicators";
+import { StatusIndicator, type VisibleIndicator } from "./indicators";
 import { messages } from "./translations";
 import { sidebarPalette } from "./utils";
 import type { DuplicateProjectNames } from "./sidebar-data";
 
 type Theme = PluginSidebarViewProps["theme"];
-export type ProjectSignal = Exclude<WorkspaceIndicator, "done">;
+export type ProjectSignal = VisibleIndicator;
 
 export function ProjectDock({
   projects, projectNames, hostLabels, duplicateProjectNames, signals, projectFilterKey,

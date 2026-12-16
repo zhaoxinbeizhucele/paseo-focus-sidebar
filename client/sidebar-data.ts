@@ -1,6 +1,7 @@
 import type { PluginAgentSnapshot, PluginProjectSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { AgentRef, Group, ProjectRef, WorkspaceRef } from "@getpaseo/plugin/client";
 import { DOCK_LIMIT, type FocusSettings } from "../shared/settings";
+import { isLiveIndicator } from "./indicators";
 import { workspaceActivityTime } from "./utils";
 
 export const SECTIONS = ["inbox", "live", "pinned", "today", "recentWindow", "recent", "scheduled", "older"] as const;
@@ -39,8 +40,8 @@ export function compareActivity(a: PluginWorkspaceSnapshot, b: PluginWorkspaceSn
 }
 
 export function compareWorkspaces(a: PluginWorkspaceSnapshot, b: PluginWorkspaceSnapshot): number {
-  const runningA = a.indicator === "running";
-  const runningB = b.indicator === "running";
+  const runningA = isLiveIndicator(a.indicator);
+  const runningB = isLiveIndicator(b.indicator);
   if (runningA !== runningB) return runningA ? -1 : 1;
   if (runningA) {
     const enteredA = Date.parse(a.statusEnteredAt ?? "");

@@ -13,6 +13,10 @@ const VISIBLE_INDICATORS: ReadonlySet<string> = new Set([
   "running", "waiting", "needs_input", "attention", "failed",
 ]);
 
+export function isLiveIndicator(status: string): boolean {
+  return status === "running" || status === "waiting";
+}
+
 export function hasStatusIndicator(status: string): status is VisibleIndicator {
   return VISIBLE_INDICATORS.has(status);
 }
